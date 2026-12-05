@@ -1,0 +1,4 @@
+time,market,contract,ticks,signal,stake,exit_digit,result,profit
+2026-12-05T12:15:53,Volatility 25 (1s),Over 2,3,weak,1.00,5,WIN,0.40
+2026-12-05T12:16:12,Volatility 75,Under 7,3,weak,1.00,8,LOSS,-1.00
+2026-12-05T12:16:18,Volatility 50 (1s),Over 2,1,weak,1.00,2,LOSS,-1.00

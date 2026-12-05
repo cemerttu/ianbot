@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Deriv Signal Dashboard</title>
+<style>
+body{margin:0;padding:16px;background:#101418;color:#e6e9ec;font:14px system-ui,sans-serif}
+h1{font-size:20px;margin:0 0 4px}h2{font-size:15px;margin:0 0 8px}
+section{background:#191f26;border-radius:8px;padding:12px;margin:12px 0;overflow-x:auto}
+table{border-collapse:collapse;width:100%;white-space:nowrap}
+th,td{padding:4px 8px;text-align:right;border-bottom:1px solid #2a333d}th:first-child,td:first-child{text-align:left}
+label{display:inline-block;margin:0 10px 8px 0}input,select{background:#101418;color:inherit;border:1px solid #3a4653;border-radius:4px;padding:5px}
+input[type=number]{width:80px}button{background:#2f6fed;color:#fff;border:0;border-radius:5px;padding:8px 14px;cursor:pointer}
+a{color:#7fb0ff}.good{color:#4cd08a}.bad{color:#ff7272}.warn{color:#f2c14e}.muted{color:#93a0ad}
+#signal{font-size:18px;line-height:1.6}
+.bars{display:flex;gap:6px;align-items:flex-end;height:120px}.bar{flex:1;text-align:center;font-size:11px}.bar i{display:block;background:#2f6fed;border-radius:3px 3px 0 0}
+</style>
+</head>
+<body>
+<h1>Deriv Signals: Over 2 vs Under 7</h1>
+<div class="muted">Signals only. No orders are placed.</div>
+<div id="status" class="warn">Looking for the Python engine…</div>
+<section><h2>Signal</h2><div id="signal" class="muted">Waiting…</div><button id="sound">Turn sound on</button></section>
+<section>
+<h2>Settings and risk limits</h2>
+<label>Stake (USD) <input id="stake" type="number" min="0.35" step="0.1"></label>
+<label>Max daily loss <input id="maxLoss" type="number" min="0"></label>
+<label>Max losses in a row <input id="maxStreak" type="number" min="0"></label>
+<label>Max signals per day <input id="maxTrades" type="number" min="0"></label>
+<label>Cooldown (seconds) <input id="cooldown" type="number" min="0"></label>
+<label><input id="weak" type="checkbox"> Show weak signals (testing)</label>
+<button id="save">Save settings</button> <span id="saved"></span>
+<div id="risk"></div>
+</section>
+<section><h2>Best market, contract and duration</h2><table id="rank"></table></section>
+<section>
+<h2>Market detail <select id="market"></select></h2>
+<div id="stability"></div>
+<h2>Digit distribution (last 500)</h2><div class="bars" id="bars"></div>
+<h2 style="margin-top:12px">Digit frequency and winning percentage</h2><table id="windows"></table>
+<h2 style="margin-top:12px">Duration comparison, payout and streaks</h2><table id="durations"></table>
+</section>
+<section><h2>Signal record (latest 30)</h2><a href="/record.csv" download="deriv_signals.csv">Download CSV</a><table id="log"></table></section>
+<script>
+const $=id=>document.getElementById(id), FIELDS=['stake','maxLoss','maxStreak','maxTrades','cooldown'];
+let S=null,filled=false,audio=null,lastKey='';
+const pct=x=>(x*100).toFixed(1)+'%';
+const esc=x=>String(x).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const signed=x=>x==null?'-':`<span class="${x>0?'good':'bad'}">${x>0?'+':''}${pct(x)}</span>`;
+const table=(id,rows)=>{$(id).innerHTML=rows.map((r,i)=>'<tr>'+r.map(c=>i?`<td>${c}</td>`:`<th>${c}</th>`).join('')+'</tr>').join('')};
+const status=r=>r.confirmed?'<b class="good">Confirmed</b>':r.weak?'<span class="warn">Weak</span>':'No entry';
+function beep(){if(!audio)return;const o=audio.createOscillator();o.frequency.value=880;o.connect(audio.destination);o.start();o.stop(audio.currentTime+.4)}
+$('sound').onclick=()=>{audio=new AudioContext();$('sound').textContent='Sound is on';beep()};
+function render(){
+  const live=S.age<20;
+  $('status').textContent=live?S.message:(S.message==='Live'?'Data is stale. Check the Python window.':S.message+' (the first results take about 30 seconds)');
+  $('status').className=live?'good':'warn';
+  if(!filled){FIELDS.forEach(f=>$(f).value=S.settings[f]);$('weak').checked=S.settings.weak;filled=true}
+  const g=S.signal,l=S.last,k=S.risk;
+  const text=g=>`${esc(g.market)} · <b>${g.contract}</b> · ${g.ticks} tick(s)`;
+  let h=g?`<b class="${g.strength==='confirmed'?'good':'warn'}">SIGNAL (${g.strength.toUpperCase()}) at ${g.time}</b><br>${text(g)}<br>Won ${g.tests?pct(g.rate)+' of '+g.tests+' past tests':'(no past tests)'}; needs ${pct(g.need)} to break even`
+    :k.reason?`<b class="bad">PAUSED:</b> ${k.reason}`:'<b>NO SIGNAL</b>';
+  if(l)h+=`<br><span class="muted">Last signal ${l.time}: ${text(l)} → <b class="${l.result==='WIN'?'good':'bad'}">${l.result}</b> (digit ${l.digit})</span>`;
+  $('signal').innerHTML=live?h:'<span class="muted">No current data. Do not trade.</span>';
+  if(live&&g){const key=g.time+g.market+g.contract;if(key!==lastKey){lastKey=key;beep()}}
+  $('risk').innerHTML=`Today: ${k.today} signals, result <b class="${k.pl<0?'bad':'good'}">${k.pl.toFixed(2)} USD</b>, losses in a row ${k.streak}. All time: ${S.total.count} signals, win rate ${S.total.count?pct(S.total.wins/S.total.count):'-'}, result ${S.total.pl.toFixed(2)} USD`;
+  table('rank',[['Market','Contract','Ticks','Payout return','Break-even','Past tests','Win rate','Expected return','Cautious estimate','Newest 30%','Status'],
+    ...(live?S.results:[]).slice(0,10).map(r=>[esc(S.markets[r.symbol].name),r.contract,r.ticks,pct(r.ratio-1),pct(1/r.ratio),r.all.n,r.all.n?pct(r.all.rate):'-',signed(r.all.ev),signed(r.all.low),signed(r.check.ev),status(r)])]);
+  const sel=$('market');
+  for(const s in S.markets)if(![...sel.options].some(o=>o.value===s))sel.add(new Option(S.markets[s].name,s));
+  const m=S.markets[sel.value];if(m){
+    const stable=m.shift<=21.67,w=m.windows.at(-1),mx=Math.max(...w.digits);
+    $('stability').innerHTML=`<p class="${stable?'good':'warn'}">Stability: ${stable?'no significant shift detected':'distribution is shifting'} (score ${m.shift.toFixed(1)})</p><p>Last 20 digits: ${m.recent.join(' ')}</p>`;
+    $('bars').innerHTML=w.digits.map((v,i)=>`<div class="bar">${pct(v)}<i style="height:${v/mx*80}px"></i>${i}</div>`).join('');
+    table('windows',[['Window',0,1,2,3,4,5,6,7,8,9,'Over 2 win','Under 7 win'],...m.windows.map(w=>['Last '+w.n,...w.digits.map(pct),pct(w.over2),pct(w.under7)])]);
+    const rows=S.results.filter(r=>r.symbol===sel.value).sort((a,b)=>a.contract.localeCompare(b.contract)||a.ticks-b.ticks);
+    table('durations',[['Contract','Ticks','Stake','Payout','Past tests','Win rate','Max wins in a row','Max losses in a row','Expected return','Status'],
+      ...rows.map(r=>[r.contract,r.ticks,r.stake.toFixed(2),r.pay.toFixed(2),r.all.n,r.all.n?pct(r.all.rate):'-',r.all.max_w,r.all.max_l,signed(r.all.ev),status(r)])]);
+  }
+  table('log',[['Time','Market','Contract','Ticks','Signal','Stake','Exit digit','Result','Profit'],
+    ...S.record.map(t=>[t.time,t.market,t.contract,t.ticks,t.signal,t.stake,t.exit_digit,t.result,t.profit].map(esc))]);
+}
+async function poll(){
+  try{S=await (await fetch('/state',{cache:'no-store'})).json();render()}
+  catch(e){$('status').textContent=location.protocol==='file:'?'Do not open this file directly. Run deriv_server.py, then go to http://127.0.0.1:8000':'Python engine is not running.';
+    $('status').className='bad';$('signal').textContent='No current data. Do not trade.'}
+  setTimeout(poll,1000);
+}
+$('market').onchange=()=>S&&render();
+$('save').onclick=async()=>{const body={weak:$('weak').checked};FIELDS.forEach(f=>body[f]=Number($(f).value));
+  try{const r=await fetch('/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    $('saved').textContent=r.ok?'Saved. A new stake takes up to a minute to re-quote.':'Not saved: check the values (minimum stake 0.35).'}
+  catch(e){$('saved').textContent='Not saved: Python engine is not running.'}};
+poll();
+</script>
+</body>
+</html>
