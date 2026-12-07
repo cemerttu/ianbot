@@ -14,8 +14,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 STAKE = 1.0                  # used for payout quotes and the result record
 MAX_DAILY_LOSS = 5.0
 MAX_LOSSES_IN_ROW = 3
-MAX_TRADES_PER_DAY = 30
-COOLDOWN_SECONDS = 30
+MAX_TRADES_PER_DAY = 1
+COOLDOWN_SECONDS = 1
 SHOW_WEAK = False            # True = also alert weak signals (testing only)
 URL = os.environ.get("DERIV_URL", "wss://api.derivws.com/trading/v1/options/ws/public")
 PORT = 8000
